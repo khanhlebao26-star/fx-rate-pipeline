@@ -1,5 +1,6 @@
 # gọi API lấy tỷ giá, kiếm tra dữ liệu nhận được, rồi in ra màn hình
 
+import argparse
 from datetime import date
 import math
 
@@ -9,12 +10,30 @@ API_URL = "https://api.frankfurter.dev/v2/rates"
 BASE_CURRENCY = "EUR"
 QUOTE_CURRENCIES = ["USD", "GBP", "JPY"]
 
-def fetch_latest_rates():
-    """Lấy tỷ giá mới nhất từ EUR sang các đồng tiền đã chọn."""
+def parse_iso_date(value):
+    """Đổi chuối YYYY-MM-DD thành ngày; báo lỗi rõ ràng nếu sai định dạng."""
+    try:
+        return date.fromisoformat(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            f"Ngày '{value}' không đúng định dạng YYYY--MM-Đ"
+        ) from error
+
+def fetch_rates(start_date=None, end_date=None):
+    """Lấy tỷ giá mới nhất hoặc tỷ giá trong khoảng ngày."""
     params = {
         "base": BASE_CURRENCY,
         "quotes": ",".join(QUOTE_CURRENCIES),
     }
+    
+    if start_date is not None and end_date is not None:
+        if start_date > end_date:
+            raise ValueError("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.")
+        
+        params["from"] = start_date.isoformat()
+        params["to"] = end_date.isoformat()
+    elif start_date is not None or end_date is not None:
+        raise ValueError("Cần nhập cả ngày bắt đầu và ngày kết thúc.")
     
     response = requests.get(API_URL, params=params, timeout=30)
     response.raise_for_status()
@@ -47,10 +66,28 @@ def fetch_latest_rates():
     return rows
     
 def main():
-    rates = fetch_latest_rates()
+    parser = argparse.ArgumentParser(
+        description="Lấy tỷ giá mới nhất hoặc tỷ giá lịch sử từ Frankfurter."
+    )
+    parser.add_argument(
+        "--from-date",
+        type=parse_iso_date,
+        help="Ngày bắt đầu, định dạng YYYY-MM-DD.",
+    )
+    parser.add_argument(
+        "--to-date",
+        type=parse_iso_date,
+        help="Ngày kết thúc, định dạng YYYY-MM-DD.",
+    )
+    
+    args = parser.parse_args()
+    if (args.from_date is None) != (args.to_date is None):
+        parser.error("Cần nhập cả --from-date và --to-date.")
+    
+    rates = fetch_rates(args.from_date, args.to_date)
     
     if not rates:
-        print("API không trả về tỷ giá nào.")
+        print("API không trả về tỷ giá nào trong khoảng ngày này.")
         return
     
     print(f"Nhận được {len(rates)} tỷ giá:")
