@@ -24,7 +24,7 @@ def run_daily():
             return 0
         except Exception:
             traceback.print_exc(file=log)
-            print("Pipiline thất bại.", file=log)
+            print("Pipeline thất bại.", file=log)
             return 1
         
 if __name__ == "__main__":

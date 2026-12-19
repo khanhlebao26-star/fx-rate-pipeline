@@ -16,7 +16,7 @@ def parse_iso_date(value):
         return date.fromisoformat(value)
     except ValueError as error:
         raise argparse.ArgumentTypeError(
-            f"Ngày '{value}' không đúng định dạng YYYY--MM-Đ"
+            f"Ngày '{value}' không đúng định dạng YYYY--MM-DD"
         ) from error
 
 def fetch_rates(start_date=None, end_date=None):
@@ -63,12 +63,12 @@ def fetch_rates(start_date=None, end_date=None):
         if row["quote"] not in QUOTE_CURRENCIES:
             raise ValueError(f"Đồng tiền báo giá ngoài danh sách: {row['quote']}")
         
-        if start_date is not None and end_date is not None:
-            rows = [
-                row
-                for row in rows
-                if start_date <= date.fromisoformat(row["date"]) <= end_date
-            ]
+    if start_date is not None and end_date is not None:
+        rows = [
+            row
+            for row in rows
+            if start_date <= date.fromisoformat(row["date"]) <= end_date
+        ]
     return rows
     
 def main():
