@@ -6,7 +6,7 @@ import math
 
 import requests
 
-API_URL = "https://api.frankfurter.dev/v2/rates"
+API_URL = "https://api.frankfurter.dev/v2/providers/ecb/rates"
 BASE_CURRENCY = "EUR"
 QUOTE_CURRENCIES = ["USD", "GBP", "JPY"]
 
@@ -63,6 +63,12 @@ def fetch_rates(start_date=None, end_date=None):
         if row["quote"] not in QUOTE_CURRENCIES:
             raise ValueError(f"Đồng tiền báo giá ngoài danh sách: {row['quote']}")
         
+        if start_date is not None and end_date is not None:
+            rows = [
+                row
+                for row in rows
+                if start_date <= date.fromisoformat(row["date"]) <= end_date
+            ]
     return rows
     
 def main():
