@@ -3,12 +3,14 @@
 import argparse
 from datetime import date
 import math
-
+import logging
 import requests
 
 API_URL = "https://api.frankfurter.dev/v2/providers/ecb/rates"
 BASE_CURRENCY = "EUR"
 QUOTE_CURRENCIES = ["USD", "GBP", "JPY"]
+
+logger = logging.getLogger(__name__)
 
 def parse_iso_date(value):
     """Đổi chuối YYYY-MM-DD thành ngày; báo lỗi rõ ràng nếu sai định dạng."""
@@ -64,11 +66,65 @@ def fetch_rates(start_date=None, end_date=None):
             raise ValueError(f"Đồng tiền báo giá ngoài danh sách: {row['quote']}")
         
     if start_date is not None and end_date is not None:
-        rows = [
-            row
-            for row in rows
-            if start_date <= date.fromisoformat(row["date"]) <= end_date
-        ]
+        valid_rows = []
+        outside_count = 0
+        
+        for row in rows:
+            rate_date = date.fromisoformat(row["date"])
+            
+            if start_date <= rate_date <= end_date:
+                valid_rows.append(row)
+            else:
+                outside_count += 1
+                
+        if outside_count > 0:
+            logger.warning(
+                "Loại %s dòng ngoài khoảng %s đến %s",
+                outside_count,
+                start_date,
+                end_date,
+            )
+            
+        rows = valid_rows
+    
+    seen_keys = set()
+    
+    for row in rows:
+        key = (
+            row["date"],
+            row["base"],
+            row["quote"],
+        )
+        
+        # print("Đang kiểm tra:", key)
+        # print("Các khóa đã gặp:", seen_keys)
+        
+        if key in seen_keys:
+            raise ValueError(f"API trả về khóa trùng: {key}")
+        
+        seen_keys.add(key)
+        
+    quotes_by_date = {}
+    
+    for row in rows:
+        rate_date = row["date"]
+        quote = row["quote"]
+        
+        if rate_date not in quotes_by_date:
+            quotes_by_date[rate_date] = set()
+        
+        quotes_by_date[rate_date].add(quote)
+    
+    expected_quotes = set(QUOTE_CURRENCIES)
+    
+    for rate_date, actual_quotes in quotes_by_date.items():
+        missing_quotes = expected_quotes - actual_quotes
+        
+        if missing_quotes:
+            raise ValueError(
+                f"Ngày {rate_date} thiếu tỷ giá: {sorted(missing_quotes)}"
+            )
+            
     return rows
     
 def main():
