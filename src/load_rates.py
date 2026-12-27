@@ -18,6 +18,51 @@ def get_connection():
         password=os.environ["POSTGRES_PASSWORD"],
     )
     
+def upsert_rates(rates):
+    if not rates:
+        return 0
+    
+    fetched_at = datetime.now(timezone.utc)
+    
+    records = [
+        (
+            row["date"],
+            row["base"],
+            row["quote"],
+            Decimal(str(row["rate"])),
+            fetched_at,
+            "Frankfurter (ECB)",
+        )
+        for row in rates
+    ]    
+    
+    sql = """
+        INSERT INTO fx_rates (
+            rate_date,
+            base_currency,
+            quote_currency,
+            rate,
+            fetched_at,
+            source
+        )
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (
+            rate_date,
+            base_currency,
+            quote_currency
+        )
+        DO UPDATE SET 
+            rate = EXCLUDED.rate,
+            fetched_at = EXCLUDED.fetched_at,
+            source = EXCLUDED.source;
+    """
+    
+    with get_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.executemany(sql, records)
+    
+    return len(records)
+
 def main():
     parser = argparse.ArgumentParser(
         description="Nạp tỷ giá vào PostgreSQL."
@@ -44,43 +89,14 @@ def main():
             parser.error("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.")
             
     rates = fetch_rates(args.from_date, args.to_date)
-    fetched_at = datetime.now(timezone.utc)
     
     if not rates:
         print("Không có tỷ giá để nạp.")
         return
     
-    records = [
-        (
-            row["date"],
-            row["base"],
-            row["quote"],
-            Decimal(str(row["rate"])),
-            fetched_at,
-            "Frankfurter (ECB)",
-        )
-        for row in rates
-    ]
+    loaded_count = upsert_rates(rates)
     
-    sql = """
-        INSERT INTO fx_rates (
-            rate_date, base_currency, quote_currency,
-            rate, fetched_at, source
-        )
-        VALUES (%s, %s, %s, %s, %s, %s)
-        ON CONFLICT (rate_date, base_currency, quote_currency)
-        DO UPDATE SET
-            rate = EXCLUDED.rate,
-            fetched_at = EXCLUDED.fetched_at,
-            source = EXCLUDED.source;
-    """
-    
-    with get_connection() as conn:
-        with conn.cursor() as cursor:
-            cursor.executemany(sql, records)
-    
-    print(f"Đã nạp hoặc cập nhật: {len(records)} tỷ giá.")
-    
+    print(f"Đã nạp hoặc cập nhật: {loaded_count} tỷ giá.")
     
             
 if __name__ == "__main__":

@@ -3,7 +3,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 import traceback
 
-from load_rates import main
+from incremental import run_incremental
+from reconciliation import run_reconciliation
 
 def run_daily():
     project_dir = Path(__file__).resolve().parent.parent
@@ -18,7 +19,8 @@ def run_daily():
         
         try:
             with redirect_stdout(log), redirect_stderr(log):
-                main()
+                run_incremental()
+                run_reconciliation()
             
             print("Pipeline hoàn thành.", file=log)
             return 0

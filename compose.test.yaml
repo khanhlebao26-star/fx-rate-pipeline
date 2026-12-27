@@ -1,0 +1,22 @@
+services:
+  db_test:
+    image: postgres:18
+
+    environment:
+      POSTGRES_DB: fx_rates_test
+      POSTGRES_USER: fx_test
+      POSTGRES_PASSWORD: fx_test_password
+
+    ports:
+      - "127.0.0.1:5435:5432"
+
+    tmpfs:
+      - /var/lib/postgresql
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U fx_test -d fx_rates_test
+      interval: 2s
+      timeout: 5s
+      retries: 30

@@ -1,16 +1,21 @@
 # gọi API lấy tỷ giá, kiếm tra dữ liệu nhận được, rồi in ra màn hình
 
 import argparse
-from datetime import date
+from datetime import date, datetime, timezone
 import math
 import logging
 import requests
+import time
+from email.utils import parsedate_to_datetime
 
 API_URL = "https://api.frankfurter.dev/v2/providers/ecb/rates"
 BASE_CURRENCY = "EUR"
 QUOTE_CURRENCIES = ["USD", "GBP", "JPY"]
 
 logger = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 3
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 def parse_iso_date(value):
     """Đổi chuối YYYY-MM-DD thành ngày; báo lỗi rõ ràng nếu sai định dạng."""
@@ -20,6 +25,98 @@ def parse_iso_date(value):
         raise argparse.ArgumentTypeError(
             f"Ngày '{value}' không đúng định dạng YYYY--MM-DD"
         ) from error
+        
+def get_with_retry(url, *, params, timeout=30):
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        retry_after = None
+
+        try:
+            response = requests.get(
+                url,
+                params=params,
+                timeout=timeout,
+            )
+
+            response.raise_for_status()
+
+            return response
+
+        except requests.exceptions.SSLError:
+            logger.error("Lỗi TLS khi gọi API")
+            raise
+
+        except requests.exceptions.HTTPError as error:
+            response = error.response
+
+            if (
+                response is None
+                or response.status_code not in RETRYABLE_STATUS_CODES
+            ):
+                logger.error("Lỗi HTTP không retry: %s", error)
+                raise
+
+            last_error = error
+            retry_after = response.headers.get("Retry-After")
+
+        except (
+            requests.exceptions.Timeout,
+            requests.exceptions.ConnectionError,
+        ) as error:
+            last_error = error
+
+        if attempt == MAX_ATTEMPTS:
+            logger.error(
+                "Gọi API thất bại sau %s lần thử: %s",
+                attempt,
+                last_error,
+            )
+            raise last_error
+
+        delay = 2 ** attempt
+
+        if retry_after is not None:
+            server_delay = parse_retry_after(retry_after)
+
+            if server_delay is not None:
+                delay = max(delay, server_delay)
+
+        if delay > 60:
+            logger.error(
+                "Thời gian chờ vượt giới hạn 60 giây: %s",
+                delay,
+            )
+            raise last_error
+
+        logger.warning(
+            "API lỗi lần %s/%s. Thử lại sau %s giây. Lỗi %s",
+            attempt,
+            MAX_ATTEMPTS,
+            delay,
+            last_error,
+        )
+
+        time.sleep(delay)
+
+def parse_retry_after(value):
+    value = value.strip()
+
+    try:
+        if value.isascii() and value.isdigit():
+            return int(value)
+
+        retry_time = parsedate_to_datetime(value)
+
+        if retry_time.tzinfo is None:
+            retry_time = retry_time.replace(tzinfo=timezone.utc)
+
+        seconds = (
+            retry_time - datetime.now(timezone.utc)
+        ).total_seconds()
+
+        return max(0, seconds)
+
+    except (ValueError, TypeError, OverflowError):
+        return None
 
 def fetch_rates(start_date=None, end_date=None):
     """Lấy tỷ giá mới nhất hoặc tỷ giá trong khoảng ngày."""
@@ -37,8 +134,7 @@ def fetch_rates(start_date=None, end_date=None):
     elif start_date is not None or end_date is not None:
         raise ValueError("Cần nhập cả ngày bắt đầu và ngày kết thúc.")
     
-    response = requests.get(API_URL, params=params, timeout=30)
-    response.raise_for_status()
+    response = get_with_retry(API_URL, params=params, timeout=30)
     
     rows = response.json()
     
