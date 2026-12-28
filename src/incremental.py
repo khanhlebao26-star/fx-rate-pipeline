@@ -7,6 +7,9 @@ from fetch_rates import (
     fetch_rates,
 )
 from load_rates import get_connection, upsert_rates
+import logging
+
+logger = logging.getLogger(__name__)
 
 def get_latest_rate_date():
     sql = """
@@ -63,7 +66,7 @@ def last_completed_date():
     
     return today - timedelta(days=1)
     
-def run_incremental(end_date=None):
+def run_incremental(end_date=None, *, metrics=None):
     if end_date is None:
         end_date = last_completed_date()
         
@@ -76,23 +79,53 @@ def run_incremental(end_date=None):
         bootstrap_days=30,
     )    
     
-    print(f"Ngày gần nhất trong DB: {latest_date}")
-    print(f"Khoảng incremental: {start_date} đến {end_date}")
+    if metrics is not None:
+        metrics.requested_start = start_date
+        metrics.requested_end = end_date
     
-    rates = fetch_rates(start_date, end_date)
+    logger.info(
+        "Incremental planned: latest=%s start=%s end=%s",
+        latest_date,
+        start_date,
+        end_date,
+    )
     
-    print(f"Số dòng hợp lệ nhận được: {len(rates)}")
+    if metrics is None:
+        rates = fetch_rates(
+            start_date,
+            end_date,
+        )
+    else:
+        rates = fetch_rates(
+            start_date,
+            end_date,
+            metrics=metrics,
+        )
+        
+    logger.info(
+        "Incremental validated rows=%s",
+        len(rates),
+    )
     
     if not rates:
-        print(
-            "API không trả dữ liệu trong khoảng yêu cầu. "
-            "Cần đối chiếu lịch công bố nếu có ngày mong đợi."
+        logger.info(
+            "Incremental returned no rates: "
+            "start=%s end=%s",
+            start_date,
+            end_date,
         )
+        
         return 0
     
     loaded_count = upsert_rates(rates)
     
-    print(f"Số dòng đã insert hoặc update: {loaded_count}")
+    if metrics is not None:
+        metrics.records_loaded += loaded_count
+        
+    logger.info(
+        "Incremental upsert completed: rows=%s",
+        loaded_count,
+    )
     
     return loaded_count
 

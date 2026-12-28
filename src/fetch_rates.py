@@ -118,7 +118,7 @@ def parse_retry_after(value):
     except (ValueError, TypeError, OverflowError):
         return None
 
-def fetch_rates(start_date=None, end_date=None):
+def fetch_rates(start_date=None, end_date=None, *, metrics=None):
     """Lấy tỷ giá mới nhất hoặc tỷ giá trong khoảng ngày."""
     params = {
         "base": BASE_CURRENCY,
@@ -140,6 +140,18 @@ def fetch_rates(start_date=None, end_date=None):
     
     if not isinstance(rows, list):
         raise ValueError("API không trả về danh sách tỷ giá.")
+    
+    received_count = len(rows)
+    
+    if metrics is not None:
+        metrics.records_received += received_count
+        
+    logger.info(
+        "API response received: start=%s end=%s rows=%s",
+        start_date,
+        end_date,
+        received_count,
+    )
     
     required_fields = {"date", "base", "quote", "rate"}
     
@@ -220,7 +232,19 @@ def fetch_rates(start_date=None, end_date=None):
             raise ValueError(
                 f"Ngày {rate_date} thiếu tỷ giá: {sorted(missing_quotes)}"
             )
-            
+    
+    if metrics is not None:
+        metrics.records_validated += len(rows)
+        
+    logger.info(
+        "API validation completed: start=%s end=%s "
+        "received=%s validated=%s",
+        start_date,
+        end_date,
+        received_count,
+        len(rows),
+    )
+    
     return rows
     
 def main():

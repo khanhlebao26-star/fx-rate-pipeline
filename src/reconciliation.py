@@ -7,6 +7,9 @@ from fetch_rates import (
 )
 from incremental import last_completed_date
 from load_rates import get_connection, upsert_rates
+import logging
+
+logger = logging.getLogger(__name__)
 
 TARGET_CLOSURES = {
     2026: {
@@ -87,7 +90,7 @@ def find_missing_dates(start_date, end_date, existing_keys):
         )
     )
     
-def run_reconciliation(end_date=None, window_days=30):
+def run_reconciliation(end_date=None, window_days=30, *, metrics=None):
     if window_days < 1:
         raise ValueError("window_days phải >= 1")
     
@@ -95,6 +98,12 @@ def run_reconciliation(end_date=None, window_days=30):
         end_date = last_completed_date()
         
     start_date = end_date - timedelta(days=window_days - 1)
+    
+    logger.info(
+        "Reconciliation started: start=%s end=%s",
+        start_date,
+        end_date,
+    )
     
     existing_keys = get_existing_keys(start_date, end_date)
     
@@ -104,18 +113,33 @@ def run_reconciliation(end_date=None, window_days=30):
         existing_keys,
     )
     
-    print(f"Reconciliation: {start_date} đến {end_date}")
-    print(f"Số ngày thiếu: {len(missing_dates)}")
+    logger.info(
+        "Reconciliation missing dates=%s",
+        len(missing_dates),
+    )
     
     if not missing_dates:
+        logger.info(
+            "Reconciliation completed: no missing dates"
+        )
         return 0
     
     pending_rates = []
     
     for day in missing_dates:
-        print(f"Backfill ngày: {day}")
+        logger.info(
+            "Backfill requested: date=%s",
+            day,
+        )
         
-        rates = fetch_rates(day, day)
+        if metrics is None:
+            rates = fetch_rates(day, day)
+        else:
+            rates = fetch_rates(
+                day,
+                day,
+                metrics=metrics,
+            )
         
         if not rates:
             raise RuntimeError(
@@ -126,8 +150,14 @@ def run_reconciliation(end_date=None, window_days=30):
         
     loaded_count = upsert_rates(pending_rates)
     
-    print(f"Reconciliation đã xử lý {loaded_count} dòng.")
-    
+    if metrics is not None:
+        metrics.records_loaded += loaded_count
+        
+    logger.info(
+        "Reconciliation upsert completed: rows=%s",
+        loaded_count,
+    )
+        
     remaining_keys = get_existing_keys(start_date, end_date)
     
     remaining_dates = find_missing_dates(
@@ -138,7 +168,13 @@ def run_reconciliation(end_date=None, window_days=30):
     
     if remaining_dates:
         raise RuntimeError(
-            f"Vẫn còn ngày thiếu sau backfill: {remaining_dates}"
+            f"Vẫn còn ngày thiếu sau backfill: "
+            f"{remaining_dates}"
         )
+    
+    logger.info(
+        "Reconciliation completed: rows=%s",
+        loaded_count,
+    )
         
     return loaded_count
