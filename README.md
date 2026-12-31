@@ -29,42 +29,6 @@ execution monitoring.
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    A[Manual Run / Windows Task Scheduler] --> B[run_daily.py]
-
-    B --> C[Start Pipeline Run]
-    C --> D[Incremental Ingestion]
-
-    D --> E[Read Latest Rate Date]
-    E --> F[Plan Date Range]
-    F --> G[Frankfurter API]
-
-    G --> H[Validation and Filtering]
-    H --> I[PostgreSQL Upsert]
-
-    I --> J[Reconciliation - Last 30 Days]
-    J --> K[Check Expected Publication Dates]
-    K --> L{Missing Observations?}
-
-    L -->|Yes| M[Historical Backfill]
-    M --> N[Validate and Upsert]
-    N --> O[Verify Reconciliation]
-
-    L -->|No| P[Complete Pipeline]
-    O --> P
-
-    P --> Q[Update Pipeline Run Status]
-
-    B --> R[Logging and Metrics]
-    C --> S[pipeline_runs]
-
-    Q --> S
-    I --> T[PostgreSQL fx_rates]
-    N --> T
-    T --> U[SQL Reports]
-```
-
 <details>
 <summary>Excalidraw architecture diagram</summary>
 
@@ -646,8 +610,4 @@ Historical responses are filtered to the requested date range.
 
 ## Author
 
-Your Name
-
-## License
-
-Add your preferred license before publishing the repository.
+Le Bao Khanh
